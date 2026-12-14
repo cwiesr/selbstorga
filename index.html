@@ -1593,9 +1593,26 @@ function searchTodos(q){
   const words=q.toLowerCase().split(/\s+/).filter(Boolean);
   if(!words.length) return [];
   return S.todos.filter(t=>{
-    const hay=((t.title||"")+" "+(t.notes||"")+" "+(t.project||"")+" "+((t.milestones||[]).map(m=>(m&&m.title)||"").join(" "))).toLowerCase();
+    const hay=((t.title||"")+" "+(t.notes||"")+" "+(t.project||"")+" "
+      +((t.milestones||[]).map(m=>(m&&m.title)||"").join(" "))+" "
+      +((t.attachments||[]).map(a=>(a&&a.name)||"").join(" "))).toLowerCase();
     return words.every(w=>hay.includes(w));
   });
+}
+function searchChat(q){
+  const words=q.toLowerCase().split(/\s+/).filter(Boolean);
+  if(!words.length) return [];
+  return (S.chat||[]).filter(m=>{ const hay=(m&&m.text||"").toLowerCase(); return words.every(w=>hay.includes(w)); });
+}
+function _snip(text, q){
+  const t=String(text||""); const lt=t.toLowerCase();
+  const words=q.toLowerCase().split(/\s+/).filter(Boolean);
+  const w=words.find(x=>lt.includes(x));
+  if(!w) return _hl(t.slice(0,90), q);
+  const i=lt.indexOf(w); const start=Math.max(0, i-32);
+  let s=t.slice(start, i+w.length+48);
+  if(start>0) s="…"+s; if(i+w.length+48 < t.length) s=s+"…";
+  return _hl(s, q);
 }
 function _hl(text, q){
   const words=[...new Set(q.toLowerCase().split(/\s+/).filter(Boolean))].sort((a,b)=>b.length-a.length);
@@ -1613,6 +1630,7 @@ function _searchSnippet(t, q){
   const fields=[];
   if(t.notes) fields.push({label:"Notiz", text:String(t.notes)});
   (t.milestones||[]).forEach(m=>{ if(m&&m.title) fields.push({label:"Teilschritt", text:String(m.title)}); });
+  (t.attachments||[]).forEach(a=>{ if(a&&a.name) fields.push({label:"Anhang", text:String(a.name)}); });
   if(t.project) fields.push({label:"Projekt", text:String(t.project)});
   for(const f of fields){
     const lt=f.text.toLowerCase();
@@ -1636,9 +1654,10 @@ function renderSearch(q){
   q=(q||"").trim();
   if(!q){ box.classList.remove("on"); box.innerHTML=""; return; }
   const matches=searchTodos(q);
+  const chatM=searchChat(q);
   box.classList.add("on");
-  if(!matches.length){
-    box.innerHTML=`<div class="sres-empty">Kein passendes To-do gefunden – „${esc(q)}" ist in keinem Tab erfasst. Du kannst es also neu anlegen.</div>`;
+  if(!matches.length && !chatM.length){
+    box.innerHTML=`<div class="sres-empty">Kein passender Treffer – „${esc(q)}" steht in keinem To-do (inkl. Notizen, Teilschritten, Anhängen) und auch nicht im Chat.</div>`;
     return;
   }
   const openM=matches.filter(t=>todoOpen(t)), doneM=matches.filter(t=>todoDone(t));
@@ -1660,11 +1679,26 @@ function renderSearch(q){
       </div>
     </div>`;
   };
-  let h=`<div class="sres-head">${matches.length} Treffer${openM.length?` · ${openM.length} offen`:""}${doneM.length?` · ${doneM.length} erledigt`:""}</div>`;
+  let h=`<div class="sres-head">${matches.length} To-do-Treffer${openM.length?` · ${openM.length} offen`:""}${doneM.length?` · ${doneM.length} erledigt`:""}${chatM.length?` · 💬 ${chatM.length} Chat`:""}</div>`;
   h+=openM.map(row).join("");
   if(doneM.length){ h+=`<div class="sres-head">Erledigt</div>`+doneM.map(row).join(""); }
+  if(chatM.length){
+    h+=`<div class="sres-head">Chat</div>`;
+    h+=chatM.slice(0,15).map(m=>{
+      const who=m.role==="me"?"Du":"Antwort";
+      const when=m.ts?new Date(m.ts).toLocaleDateString("de-DE",{day:"2-digit",month:"2-digit",year:"2-digit"}):"";
+      return `<div class="sres" data-chat="1">
+        <span class="sicon">💬</span>
+        <div style="min-width:0">
+          <div class="stitle">${_snip(m.text, q)}</div>
+          <div class="tiny muted" style="margin-top:2px">Chat · ${who}${when?" · "+when:""}</div>
+        </div>
+      </div>`;
+    }).join("");
+  }
   box.innerHTML=h;
   box.querySelectorAll("[data-open]").forEach(el=>el.onclick=()=>openTodoInTab(el.dataset.open));
+  box.querySelectorAll("[data-chat]").forEach(el=>el.onclick=()=>{ hideSearch(); const inp=document.getElementById("globalSearch"); if(inp){inp.value="";} go("chat"); });
 }
 function hideSearch(){
   const box=document.getElementById("searchResults"); if(box){ box.classList.remove("on"); }
@@ -4792,7 +4826,7 @@ render();
 
 /* ============================ AUTO-UPDATE (Home-Bildschirm-App) ============================ */
 /* Diese Version. Bei jedem Deploy in index.html UND version.json gleich hochzählen. */
-const APP_VERSION="2026-11-25.53";
+const APP_VERSION="2026-12-14.54";
 let _updating=false;
 async function checkForUpdate(){
   if(_updating) return;
