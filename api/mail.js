@@ -6,8 +6,12 @@
 // GET  ?cron=1  (+ optional CRON_SECRET)                -> fällige Mail senden (ab 07:00, dann ~alle 30 Min bis bestätigt, bis 20:30, Berliner Zeit)
 // GET  ?status=1&date=...                               -> Debug: Zustand der heutigen Zeile
 //
-// Env: DATABASE_URL (vorhanden). RESEND_API_KEY (Pflicht für Versand). Optional: MAIL_FROM, CRON_SECRET, APP_URL.
+// Env: DATABASE_URL (vorhanden). Für den Versand per SMTP (z.B. IONOS):
+//   SMTP_HOST (z.B. smtp.ionos.de), SMTP_PORT (587), SMTP_USER (deine Mailadresse), SMTP_PASS (Postfach-Passwort),
+//   optional SMTP_SECURE ('true' für Port 465), MAIL_FROM (Absender, Standard = SMTP_USER).
+//   Optional: CRON_SECRET, APP_URL.
 import pg from 'pg';
+import nodemailer from 'nodemailer';
 const { Pool } = pg;
 
 let pool;
@@ -58,24 +62,22 @@ function buildHtml(row, appUrl) {
   </div>`;
 }
 
+function smtpReady() { return !!(process.env.SMTP_HOST && process.env.SMTP_USER && process.env.SMTP_PASS); }
 async function sendMail(row) {
-  const key = process.env.RESEND_API_KEY;
-  if (!key) return 'no_api_key';
-  const from = process.env.MAIL_FROM || 'Selbstorga <onboarding@resend.dev>';
+  if (!smtpReady()) return 'no_smtp';
+  const host = process.env.SMTP_HOST, user = process.env.SMTP_USER, pass = process.env.SMTP_PASS;
+  const port = +(process.env.SMTP_PORT || 587);
+  const secure = String(process.env.SMTP_SECURE || '').toLowerCase() === 'true' || port === 465;
+  const from = process.env.MAIL_FROM || user;
   const appUrl = (process.env.APP_URL || 'https://selbstorgachris.vercel.app').replace(/\/$/, '');
   let data = {}; try { data = JSON.parse(row.payload); } catch {}
   const n = (Array.isArray(data.mits) ? data.mits.length : 0) + (Array.isArray(data.dran) ? data.dran.length : 0);
   const subject = `🎯 Dein Tag – ${n} To-do${n === 1 ? '' : 's'}`;
   try {
-    const r = await fetch('https://api.resend.com/emails', {
-      method: 'POST',
-      headers: { authorization: `Bearer ${key}`, 'content-type': 'application/json' },
-      body: JSON.stringify({ from, to: [row.email], subject, html: buildHtml(row, appUrl) }),
-    });
-    if (r.ok) return 'ok';
-    let txt = ''; try { txt = await r.text(); } catch {}
-    return 'err:' + r.status + (txt ? ' ' + txt.slice(0, 180) : '');
-  } catch (e) { return 'err:' + String((e && e.message) || e); }
+    const transporter = nodemailer.createTransport({ host, port, secure, auth: { user, pass } });
+    await transporter.sendMail({ from, to: row.email, subject, html: buildHtml(row, appUrl) });
+    return 'ok';
+  } catch (e) { return 'err:' + String((e && e.message) || e).slice(0, 180); }
 }
 
 export default async function handler(req, res) {
@@ -129,7 +131,7 @@ export default async function handler(req, res) {
     if (q.status) {
       const d = String(q.date || berlinNow().date);
       const r = await p.query('SELECT date,email,theme,last_sent_at,send_count,acked_at,updated_at FROM mail_today WHERE date=$1', [d]);
-      res.status(200).json({ berlin: berlinNow(), has_api_key: !!process.env.RESEND_API_KEY, row: r.rows[0] || null }); return;
+      res.status(200).json({ berlin: berlinNow(), smtp_configured: smtpReady(), row: r.rows[0] || null }); return;
     }
 
     // Auslöser: fällige Mail senden

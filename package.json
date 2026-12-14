@@ -5,6 +5,7 @@
   "type": "module",
   "description": "Selbstorga – persönliches Selbstorganisations-Tool (statische Web-App + optionaler Sync-Endpunkt).",
   "dependencies": {
+    "nodemailer": "^6.9.14",
     "pg": "^8.13.1",
     "web-push": "^3.6.7"
   }
