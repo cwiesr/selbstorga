@@ -612,7 +612,14 @@
         <button class="btn grow" id="pinSet">PIN setzen</button>
         <button class="btn danger" id="pinClear">Entfernen</button>
       </div>
-      <div class="tiny muted" style="margin-top:14px">Weitere Einstellungen folgen hier.</div>
+      <div style="margin-top:18px; border-top:1px solid var(--border); padding-top:14px">
+        <div class="small" style="font-weight:600; margin-bottom:6px">📧 Tages-Mail (Arbeit)</div>
+        <div class="tiny muted" style="margin-bottom:8px">Morgens eine E-Mail mit deinen wichtigen To-dos (⭐ + 🗓 Heute dran). Ohne „Los geht's"-Klick kommt sie alle ~30 Min erneut, bis du bestätigst (bis 20:30 Uhr).</div>
+        <input id="mailEmail" type="email" placeholder="deine@mail.de" autocomplete="off">
+        <label class="row center" style="gap:8px; margin-top:8px; cursor:pointer"><input type="checkbox" id="mailOn"> <span class="small">Tages-Mail aktiv</span></label>
+        <button class="btn sec" id="mailSave" style="width:100%; margin-top:8px">Speichern</button>
+        <div id="mailInfo" class="tiny muted" style="margin-top:6px"></div>
+      </div>
     </div>
   </div>
 </div>
@@ -811,7 +818,7 @@ function compassOfDay(){ const list=compassList(); if(!list.length) return null;
 function ensureState(){
   const defs={ mindAnswers:{}, mindDayQ:{}, mindDayR:{}, mindDayQuote:{}, mindAskedQ:[], mindAskedR:[],
     mindAskedQuote:[], valuesDayQ:{}, valuesAns:{}, valuesAsked:[], mood:{}, compassReminders:[], compassLeitidee:"",
-    savedReminders:[], savedQuotes:[], goals:[], myThoughts:[], dismissedGoalSug:[], bookmarks:[], thoughts:[], relationship:[], creed:"", security:{pinHash:"",pinSalt:""}, deleted:{}, tabOrder:[], tabLabels:{}, dayGoalLog:{}, openCountLog:{}, dayTheme:{}, players:[], lessons:[], sprints:[],
+    savedReminders:[], savedQuotes:[], goals:[], myThoughts:[], dismissedGoalSug:[], bookmarks:[], thoughts:[], relationship:[], creed:"", security:{pinHash:"",pinSalt:""}, deleted:{}, tabOrder:[], tabLabels:{}, dayGoalLog:{}, openCountLog:{}, dayTheme:{}, mailEmail:"", mailOn:false, players:[], lessons:[], sprints:[],
     /* Bereich Leben (Life OS) – neue Sammlungen, alle synchronisiert */
     intake:[],        // Eingang: {id,text,ts,status:'open'|'filed'|'kept',target,targetId,updatedAt}
     alive:[],         // Things That Make Me Feel Alive: {id,text,date,updatedAt}
@@ -3000,6 +3007,18 @@ function captureOpenCount(){
   const cut=addDaysISO(today,-120); for(const d in S.openCountLog){ if(d<cut) delete S.openCountLog[d]; }
   save(); return true;
 }
+/* Tages-Mail: heutige Liste zum Server hochladen (der Sync ist E2E-verschlüsselt, daher lädt der Client hoch) */
+let _mailLastSync=0;
+async function mailSyncToday(force){
+  if(!S.mailOn || !S.mailEmail) return;
+  const now=Date.now(); if(!force && now-_mailLastSync < 5*60000) return; _mailLastSync=now;
+  const today=todayStr();
+  const act=S.todos.filter(t=>todoOpen(t)&&!t.someday);
+  const mits=act.filter(t=>t.mit).map(t=>t.title);
+  const dran=act.filter(t=>!t.mit && ((t.planDay&&t.planDay<=today) || (daysUntil(t.dueDate)!==null && daysUntil(t.dueDate)<=0))).map(t=>t.title);
+  const theme=((S.dayTheme||{})[today])||"";
+  try{ await fetch("/api/mail",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({date:today, email:S.mailEmail, theme, mits, dran})}); }catch(e){}
+}
 function rerollReminder(){
   const d=todayStr(); const cur=S.mindDayR[d];
   delete S.mindDayR[d];                                   // heutigen Eintrag freigeben
@@ -4860,8 +4879,16 @@ updateUndoBtns();
   const clr=$("#searchClear"); if(clr) clr.onclick=()=>{ clearSearch(); inp.focus(); };
   document.addEventListener("click",(e)=>{ if(!e.target.closest(".searchwrap")) hideSearch(); });
 })();
-$("#settingsBtn").onclick=()=>{ $("#settingsSheet").classList.add("open"); fillPinStatus(); };
+function fillMailSettings(){ const e=$("#mailEmail"); if(e) e.value=S.mailEmail||""; const o=$("#mailOn"); if(o) o.checked=!!S.mailOn; const inf=$("#mailInfo"); if(inf) inf.textContent = (S.mailOn&&S.mailEmail)?("Aktiv – Liste wird an "+S.mailEmail+" geschickt."):"Noch nicht aktiv."; }
+$("#settingsBtn").onclick=()=>{ $("#settingsSheet").classList.add("open"); fillPinStatus(); fillMailSettings(); };
 $("#settingsClose").onclick=()=>$("#settingsSheet").classList.remove("open");
+if($("#mailSave")) $("#mailSave").onclick=()=>{
+  const em=($("#mailEmail")?$("#mailEmail").value.trim():"");
+  const on=!!($("#mailOn")&&$("#mailOn").checked);
+  if(on && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(em)){ toast("Bitte gültige E-Mail eingeben"); return; }
+  S.mailEmail=em; S.mailOn=on; save(); fillMailSettings();
+  if(on&&em){ mailSyncToday(true); toast("Tages-Mail aktiviert 📧"); } else { toast("Gespeichert"); }
+};
 $("#settingsSheet").onclick=e=>{ if(e.target.id==="settingsSheet") $("#settingsSheet").classList.remove("open"); };
 $("#lessonClose").onclick=closeLesson;
 $("#lessonSheet").onclick=e=>{ if(e.target.id==="lessonSheet") closeLesson(); };
@@ -4881,12 +4908,12 @@ $("#pinSet").onclick=async ()=>{ const inp=$("#pinInput"); const ok=await setPin
 $("#pinClear").onclick=()=>{ clearPin(); const st=$("#pinStatus"); if(st){ st.textContent="Kein PIN gesetzt"; st.style.color="var(--muted)"; } toast("PIN entfernt"); };
 $("#lockGo").onclick=tryUnlock;
 $("#lockPin").addEventListener("keydown",e=>{ if(e.key==="Enter") tryUnlock(); });
-if(document.addEventListener) document.addEventListener("visibilitychange",()=>{ if(!document.hidden){ lockCheck(); syncAutoPull(true); let c=captureDayGoal(); c=rollForwardPlan()||c; captureOpenCount(); if(c) render(); } });
+if(document.addEventListener) document.addEventListener("visibilitychange",()=>{ if(!document.hidden){ lockCheck(); syncAutoPull(true); let c=captureDayGoal(); c=rollForwardPlan()||c; captureOpenCount(); mailSyncToday(); if(c) render(); } });
 if(window.addEventListener) window.addEventListener("focus",()=>{ syncAutoPull(true); });
-setInterval(()=>{ if(!document.hidden){ syncAutoPull(); let c=captureDayGoal(); c=rollForwardPlan()||c; captureOpenCount(); if(c) render(); } }, 30000);
+setInterval(()=>{ if(!document.hidden){ syncAutoPull(); let c=captureDayGoal(); c=rollForwardPlan()||c; captureOpenCount(); mailSyncToday(); if(c) render(); } }, 30000);
 updateSyncBtn();
 lockCheck();
-captureDayGoal(); rollForwardPlan(); captureOpenCount();
+captureDayGoal(); rollForwardPlan(); captureOpenCount(); mailSyncToday();
 if(S.sync&&S.sync.enabled&&S.sync.pass){ (async()=>{ try{ const pr=await syncPull(); if(pr.status==="pulled") render(); else await syncPush(); }catch(e){} })(); }
 /* Start: immer im Bereich Leben. Ein Deep Link (?open=…) aus einer Erinnerung öffnet direkt die Aktion. */
 (function initMode(){
@@ -4913,7 +4940,7 @@ render();
 
 /* ============================ AUTO-UPDATE (Home-Bildschirm-App) ============================ */
 /* Diese Version. Bei jedem Deploy in index.html UND version.json gleich hochzählen. */
-const APP_VERSION="2026-12-14.55";
+const APP_VERSION="2026-12-14.56";
 let _updating=false;
 async function checkForUpdate(){
   if(_updating) return;
