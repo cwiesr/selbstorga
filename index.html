@@ -617,7 +617,7 @@
         <div class="tiny muted" style="margin-bottom:8px">Morgens eine E-Mail mit deinen wichtigen To-dos (⭐ + 🗓 Heute dran). Ohne „Los geht's"-Klick kommt sie alle ~30 Min erneut, bis du bestätigst (bis 20:30 Uhr).</div>
         <input id="mailEmail" type="email" placeholder="deine@mail.de" autocomplete="off">
         <label class="row center" style="gap:8px; margin-top:8px; cursor:pointer"><input type="checkbox" id="mailOn"> <span class="small">Tages-Mail aktiv</span></label>
-        <button class="btn sec" id="mailSave" style="width:100%; margin-top:8px">Speichern</button>
+        <div class="row" style="gap:8px; margin-top:8px"><button class="btn sec grow" id="mailSave">Speichern</button><button class="btn sec grow" id="mailTest">Testmail senden</button></div>
         <div id="mailInfo" class="tiny muted" style="margin-top:6px"></div>
       </div>
     </div>
@@ -4889,6 +4889,23 @@ if($("#mailSave")) $("#mailSave").onclick=()=>{
   S.mailEmail=em; S.mailOn=on; save(); fillMailSettings();
   if(on&&em){ mailSyncToday(true); toast("Tages-Mail aktiviert 📧"); } else { toast("Gespeichert"); }
 };
+if($("#mailTest")) $("#mailTest").onclick=async ()=>{
+  const em=($("#mailEmail")?$("#mailEmail").value.trim():"")||S.mailEmail;
+  if(!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(em||"")){ toast("Bitte gültige E-Mail eingeben"); return; }
+  const inf=$("#mailInfo"); if(inf) inf.textContent="Sende Testmail …";
+  const today=todayStr();
+  const act=S.todos.filter(t=>todoOpen(t)&&!t.someday);
+  const mits=act.filter(t=>t.mit).map(t=>t.title);
+  const dran=act.filter(t=>!t.mit && ((t.planDay&&t.planDay<=today) || (daysUntil(t.dueDate)!==null && daysUntil(t.dueDate)<=0))).map(t=>t.title);
+  const theme=((S.dayTheme||{})[today])||"";
+  try{
+    const r=await fetch("/api/mail?test=1",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({email:em, theme, mits, dran})});
+    let j={}; try{ j=await r.json(); }catch(_){}
+    if(j.result==="ok"){ if(inf) inf.textContent="Testmail gesendet an "+em+" ✓ – ins Postfach schauen (evtl. Spam)."; toast("Testmail gesendet ✓"); }
+    else if(j.result==="no_smtp"){ if(inf) inf.textContent="Noch keine SMTP-Zugangsdaten in Vercel hinterlegt."; toast("SMTP fehlt in Vercel"); }
+    else { if(inf) inf.textContent="Fehler: "+(j.result||j.error||("Status "+r.status)); toast("Fehler beim Senden"); }
+  }catch(e){ if(inf) inf.textContent="Netzwerkfehler: "+(e.message||e); toast("Fehler"); }
+};
 $("#settingsSheet").onclick=e=>{ if(e.target.id==="settingsSheet") $("#settingsSheet").classList.remove("open"); };
 $("#lessonClose").onclick=closeLesson;
 $("#lessonSheet").onclick=e=>{ if(e.target.id==="lessonSheet") closeLesson(); };
@@ -4940,7 +4957,7 @@ render();
 
 /* ============================ AUTO-UPDATE (Home-Bildschirm-App) ============================ */
 /* Diese Version. Bei jedem Deploy in index.html UND version.json gleich hochzählen. */
-const APP_VERSION="2026-12-14.56";
+const APP_VERSION="2026-12-14.57";
 let _updating=false;
 async function checkForUpdate(){
   if(_updating) return;

@@ -26,9 +26,10 @@ function ensureTables(p) {
   return tableReady;
 }
 
-const SEND_START = 7 * 60;        // ab 07:00 Berlin
+const SEND_START = 8 * 60;        // ab 08:00 Berlin
 const SEND_END   = 20 * 60 + 30;  // bis 20:30 Berlin
 const RESEND_MIN = 28;            // frühestens alle 28 Minuten erneut
+// Sonntags keine Tages-Mail.
 
 function berlinNow(d = new Date()) {
   const p = Object.fromEntries(new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/Berlin', hour12: false,
@@ -108,6 +109,20 @@ export default async function handler(req, res) {
     }
 
     // Tagesliste vom Client hochladen
+    // Testmail: sofort senden (ohne Zeitfenster/Sonntag/Abstand), aus den mitgeschickten Daten
+    if (q.test && req.method === 'POST') {
+      const b = body(req);
+      if (!b.email) { res.status(400).json({ error: 'email fehlt' }); return; }
+      if (!smtpReady()) { res.status(200).json({ result: 'no_smtp' }); return; }
+      const payload = JSON.stringify({
+        mits: (b.mits || []).slice(0, 20).map(x => String(x).slice(0, 200)),
+        dran: (b.dran || []).slice(0, 40).map(x => String(x).slice(0, 200)),
+        theme: String(b.theme || '').slice(0, 200),
+      });
+      const result = await sendMail({ date: berlinNow().date, email: String(b.email).slice(0, 160), theme: String(b.theme || '').slice(0, 200), payload, token: 'test' });
+      res.status(200).json({ result }); return;
+    }
+
     if (req.method === 'POST') {
       const b = body(req);
       const d = String(b.date || '').slice(0, 10);
@@ -141,6 +156,7 @@ export default async function handler(req, res) {
         if (s !== process.env.CRON_SECRET) { res.status(401).json({ error: 'unauthorized' }); return; }
       }
       const b = berlinNow(); const nowMin = b.hour * 60 + b.minute; const report = { berlin: b, action: 'none' };
+      if (b.weekday === 'Sun') { report.action = 'sunday_off'; res.status(200).json(report); return; }
       if (nowMin < SEND_START || nowMin > SEND_END) { report.action = 'outside_window'; res.status(200).json(report); return; }
       const r = await p.query('SELECT * FROM mail_today WHERE date=$1', [b.date]);
       if (!r.rows.length) { report.action = 'no_list_today'; res.status(200).json(report); return; }
