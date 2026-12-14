@@ -233,6 +233,24 @@
   .ov-delta{font-size:11.5px; font-weight:700; padding:2px 9px; border-radius:999px; border:1px solid var(--border); background:var(--panel2); color:var(--muted)}
   .ov-delta.up{color:var(--warn); border-color:var(--warn); background:rgba(245,165,36,.12)}
   .ov-delta.down{color:var(--good); border-color:var(--good); background:rgba(70,201,139,.12)}
+  /* Mein Tag (Heute-Dashboard) */
+  .hb{background:var(--panel); border:1px solid var(--border); border-radius:var(--radius); padding:14px; margin-bottom:12px}
+  .hb-head{display:flex; align-items:center; gap:10px; flex-wrap:wrap}
+  .hb-title{font-weight:800; font-size:16px}
+  .hb-sec{font-size:11px; letter-spacing:.06em; text-transform:uppercase; color:var(--muted); font-weight:700; margin:14px 0 6px}
+  .hb-cap{display:flex; flex-direction:column; gap:8px; margin-top:12px}
+  .hb-cap input{background:var(--panel2); border:1px solid var(--border); color:var(--text); border-radius:10px; padding:11px 12px; font:inherit; width:100%}
+  .hb-zeit{margin-top:12px}
+  /* Planen-Modus */
+  .plan-bar{display:flex; align-items:center; justify-content:space-between; gap:10px; margin-bottom:4px; flex-wrap:wrap}
+  .plrow{display:flex; align-items:center; gap:10px; padding:9px 2px; border-bottom:1px solid var(--border)}
+  .plmain{flex:1 1 auto; min-width:0; cursor:pointer}
+  .pltitle{font-weight:600; word-break:break-word}
+  .pltitle.muted{color:var(--muted); font-weight:500}
+  .placts{display:flex; gap:4px; flex:0 0 auto}
+  .plb{width:34px; height:34px; border-radius:9px; border:1px solid var(--border); background:var(--panel2); color:var(--muted2); font-size:15px; cursor:pointer; display:grid; place-items:center}
+  .plb.on{border-color:var(--accent); background:var(--accent-dim); color:var(--text)}
+  .plb:active{transform:scale(.94)}
   /* ===== Druck-/PDF-Export der To-do-Liste ===== */
   #printArea{display:none}
   @media print{
@@ -793,7 +811,7 @@ function compassOfDay(){ const list=compassList(); if(!list.length) return null;
 function ensureState(){
   const defs={ mindAnswers:{}, mindDayQ:{}, mindDayR:{}, mindDayQuote:{}, mindAskedQ:[], mindAskedR:[],
     mindAskedQuote:[], valuesDayQ:{}, valuesAns:{}, valuesAsked:[], mood:{}, compassReminders:[], compassLeitidee:"",
-    savedReminders:[], savedQuotes:[], goals:[], myThoughts:[], dismissedGoalSug:[], bookmarks:[], thoughts:[], relationship:[], creed:"", security:{pinHash:"",pinSalt:""}, deleted:{}, tabOrder:[], tabLabels:{}, dayGoalLog:{}, openCountLog:{}, players:[], lessons:[], sprints:[],
+    savedReminders:[], savedQuotes:[], goals:[], myThoughts:[], dismissedGoalSug:[], bookmarks:[], thoughts:[], relationship:[], creed:"", security:{pinHash:"",pinSalt:""}, deleted:{}, tabOrder:[], tabLabels:{}, dayGoalLog:{}, openCountLog:{}, dayTheme:{}, players:[], lessons:[], sprints:[],
     /* Bereich Leben (Life OS) – neue Sammlungen, alle synchronisiert */
     intake:[],        // Eingang: {id,text,ts,status:'open'|'filed'|'kept',target,targetId,updatedAt}
     alive:[],         // Things That Make Me Feel Alive: {id,text,date,updatedAt}
@@ -2258,6 +2276,58 @@ function somedaySectionHTML(list, showArea){
   const inner = open ? [...list].sort((a,b)=>urgency(b)-urgency(a)).map(t=>todoCard(t,showArea)).join("") : "";
   return `<div class="ovsec-head" id="somedayHead" style="cursor:pointer"><span class="ovsec-title">💤 Irgendwann / Später</span><span class="tiny muted">${list.length} · ${open?"▴ einklappen":"▾ anzeigen"}</span></div>${inner}`;
 }
+/* ===== „Mein Tag" – Heute-Dashboard: Thema + wichtigste (MIT) + heute dran + Schnellerfassung ===== */
+function heuteBlockHTML(withZeit){
+  const today=todayStr();
+  const theme=((S.dayTheme||{})[today])||"";
+  const act=S.todos.filter(t=>todoOpen(t)&&!t.someday);
+  const mits=act.filter(t=>t.mit).sort((a,b)=>urgency(b)-urgency(a));
+  const dran=act.filter(t=>!t.mit && ((t.planDay&&t.planDay<=today) || (daysUntil(t.dueDate)!==null && daysUntil(t.dueDate)<=0))).sort((a,b)=>urgency(b)-urgency(a));
+  let h=`<div class="hb">
+    <div class="hb-head"><span class="hb-title">🎯 Mein Tag</span><span class="tiny muted">${WD[new Date().getDay()]}, ${new Date().toLocaleDateString("de-DE")}</span><button class="btn sec sm" id="hbPlan" style="margin-left:auto">🗂 Planen</button></div>
+    <div class="field" style="margin:10px 0 0"><input id="hbTheme" placeholder="Thema heute – woran willst du heute wirklich arbeiten?" value="${esc(theme)}" autocomplete="off"></div>
+    <div class="hb-sec">⭐ Wichtig heute</div>`;
+  h+= mits.length ? mits.map(t=>todoCard(t,true)).join("")
+     : `<div class="tiny muted" style="padding:2px 2px 6px">Noch nichts gewählt. Tipp auf „🗂 Planen" und markiere 1–3 To-dos mit ⭐ – das sind deine Wichtigsten für heute.</div>`;
+  h+=`<div class="hb-sec">🗓 Heute dran <span class="tiny muted" style="font-weight:400">(${dran.length})</span></div>`;
+  h+= dran.length ? dran.map(t=>todoCard(t,true)).join("")
+     : `<div class="tiny muted" style="padding:2px 2px 6px">Nichts fest für heute eingeplant.</div>`;
+  h+=`<div class="hb-cap">
+      <input id="capToday" placeholder="➕ Für heute notieren … (Enter)" autocomplete="off">
+      <input id="capTomorrow" placeholder="➕ Für morgen notieren … (Enter)" autocomplete="off">
+    </div>`;
+  if(withZeit){
+    h+=`<div class="hb-zeit"><button class="btn ghost sm" id="hbZeitToggle">${S.ui.hbZeitOpen?"▴ Zeitplan ausblenden":"🗓 Zeitplan (30-Min) anzeigen"}</button>${S.ui.hbZeitOpen?`<div style="margin-top:8px">${tagesplanBody()}</div>`:""}</div>`;
+  }
+  h+=`</div>`;
+  return h;
+}
+function planRow(t){
+  const today=todayStr(), tom=addDaysISO(today,1);
+  const a=areaById(t.areaId); const bits=[];
+  if(a) bits.push(`${esc(a.icon||"")} ${esc(a.name)}`);
+  if(t.project) bits.push("📂 "+esc(t.project));
+  if(t.dueDate) bits.push("⏳ "+fmtDate(t.dueDate));
+  if(t.planDay) bits.push("🗓 "+fmtDate(t.planDay));
+  return `<div class="plrow">
+    <div class="plmain" data-open="${t.id}"><div class="pltitle ${t.someday?"muted":""}">${esc(t.title)}</div>${bits.length?`<div class="tiny muted" style="margin-top:1px">${bits.join(" · ")}</div>`:""}</div>
+    <div class="placts">
+      <button class="plb ${t.mit?"on":""}" data-pa="mit|${t.id}" title="Wichtig heute (⭐)">⭐</button>
+      <button class="plb ${t.planDay===today?"on":""}" data-pa="today|${t.id}" title="Heute dran">📅</button>
+      <button class="plb ${t.planDay===tom?"on":""}" data-pa="tom|${t.id}" title="Für morgen">→</button>
+      <button class="plb ${t.someday?"on":""}" data-pa="some|${t.id}" title="Irgendwann">💤</button>
+    </div>
+  </div>`;
+}
+function planenHTML(){
+  const act=S.todos.filter(t=>todoOpen(t)&&!t.someday).sort((a,b)=>urgency(b)-urgency(a));
+  const some=S.todos.filter(t=>todoOpen(t)&&t.someday).sort((a,b)=>urgency(b)-urgency(a));
+  let h=`<div class="plan-bar"><div><b>🗂 Planen</b> <span class="tiny muted">– alle offenen To-dos durchsehen &amp; zuordnen</span></div><button class="btn sm" id="planDone">✓ Fertig</button></div>
+    <div class="tiny muted" style="margin:2px 2px 10px">⭐ heute wichtig · 📅 heute dran · → morgen · 💤 irgendwann</div>`;
+  h+= act.length ? act.map(planRow).join("") : `<div class="tiny muted" style="padding:6px 2px">Keine offenen To-dos 🎉</div>`;
+  if(some.length){ h+=`<div class="ovsec-head" style="margin-top:14px"><span class="ovsec-title">💤 Irgendwann</span><span class="tiny muted">${some.length}</span></div>`+some.map(planRow).join(""); }
+  return h;
+}
 function viewOverview(){
   const open=S.todos.filter(t=>todoOpen(t));
   const sorted=[...open].sort((a,b)=>urgency(b)-urgency(a));
@@ -2292,51 +2362,48 @@ function viewOverview(){
     const up=d>0;   // mehr offene To-dos = mehr auf dem Tisch
     return `<span class="ov-delta ${up?"up":"down"}" title="vorher ${prev}, jetzt ${openNow}">${up?"▲ +"+d:"▼ "+d} ggü. ${label}</span>`;
   };
+  const planMode=!!S.ui.ovPlan;
   let html=`<div class="row center" style="justify-content:space-between; align-items:flex-start; flex-wrap:wrap; gap:8px">
       <div>
         <div class="ov-count-top"><span class="ov-count-n tnum">${openNow}</span><span class="ov-count-lbl">offene To-dos</span></div>
         <div class="ov-deltas">${deltaChip(_yVal,"gestern")}${deltaChip(_wVal,"Vorwoche")}</div>
       </div>
       <div class="row" style="gap:4px; flex-wrap:wrap">
-        <button class="btn ghost sm" id="ovFocusToggle" title="Fokusmodus – nur Heute">${focus?"🔎 Alles":"🎯 Fokus"}</button>
-        ${focus?"":`<button class="btn ghost sm" id="ovBoardToggle" title="Ansicht wechseln">${ovBoard?"☰ Liste":"▦ Spalten"}</button>`}
+        ${planMode?"":`<button class="btn ghost sm" id="ovFocusToggle" title="Fokusmodus – nur dein Tag">${focus?"🔎 Alles":"🎯 Fokus"}</button>`}
+        ${(planMode||focus)?"":`<button class="btn ghost sm" id="ovBoardToggle" title="Ansicht wechseln">${ovBoard?"☰ Liste":"▦ Spalten"}</button>`}
       </div>
     </div>
     <div class="view-sub">Übersicht · ${WD[new Date().getDay()]}, ${new Date().toLocaleDateString("de-DE")}${somedayList.length?` · 💤 ${somedayList.length} irgendwann`:""} · ${(S.todos.filter(t=>todoDone(t)).length)?`<span class="donelink" data-jumpdone="overview">heute ${doneToday} erledigt ↓</span>`:`heute ${doneToday} erledigt`} ✓</div>`;
 
-  if(focus){
-    const heute=activeOpen.filter(t=>dcat(t)==="heute").sort((a,b)=>urgency(b)-urgency(a));
-    html+=`<div class="card" style="margin-bottom:12px"><div style="font-weight:700; margin-bottom:8px">🗓 Tagesplan</div>${tagesplanBody()}</div>`;
-    html+=mitStripHTML();
-    html+=`<div class="ovsec-head"><span class="ovsec-title">Heute</span><span class="tiny muted">${dstr(0)} · ${heute.length} offen</span></div>`;
-    html+= heute.length ? heute.map(t=>todoCard(t,true)).join("") : `<div class="tiny muted" style="padding:4px 2px 8px">Nichts für heute. Genieß den Moment 🙂</div>`;
-    const rest=activeOpen.length-heute.length;
-    html+=`<div class="tiny muted" style="text-align:center; margin-top:16px">Fokusmodus – ${rest>0?(rest+" weitere offene To-dos ausgeblendet"):"alles Offene ist für heute"}. <a class="link" href="#" id="focusOff">Alles anzeigen</a></div>`;
+  if(planMode){
+    html+=planenHTML();
   } else {
-    html+=`${renderBento()}
+    html+=heuteBlockHTML(focus);
+    if(focus){
+      html+=`<div class="tiny muted" style="text-align:center; margin-top:16px">Fokusmodus – unten siehst du nur deinen Tag. <a class="link" href="#" id="focusOff">Alles anzeigen</a></div>`;
+    } else {
+      html+=`${renderBento()}
 
-    ${sprintCardHTML()}
-
-    ${mitStripHTML()}`;
-    const sections=[
-      {key:"heute",  label:"Heute",         sub:dstr(0)},
-      {key:"morgen", label:"Morgen",        sub:dstr(1)},
-      {key:"rest",   label:"Ab Übermorgen", sub:dstr(2)},
-    ];
-    sections.forEach((sec,i)=>{
-      const items=activeOpen.filter(t=>dcat(t)===sec.key);
-      html+=`<div class="ovsec-head"><span class="ovsec-title">${sec.label}</span><span class="tiny muted">${sec.sub} · ${items.length} offen</span></div>`;
-      if(ovBoard){
-        html+=boardColumnsHTML(items, true, i===0);
-      } else {
-        const sorted=[...items].sort((a,b)=>urgency(b)-urgency(a));
-        html+= sorted.length ? sorted.map(t=>todoCard(t,true)).join("")
-                             : `<div class="tiny muted" style="padding:4px 2px 8px">Keine offenen To-dos.</div>`;
-      }
-      if(i<sections.length-1) html+=`<hr class="ovsep">`;
-    });
-    html+=somedaySectionHTML(somedayList, true);
-    html+=donePanel(S.todos.filter(t=>todoDone(t)), "overview", true);
+    ${sprintCardHTML()}`;
+      const sections=[
+        {key:"morgen", label:"Morgen",        sub:dstr(1)},
+        {key:"rest",   label:"Ab Übermorgen", sub:dstr(2)},
+      ];
+      sections.forEach((sec,i)=>{
+        const items=activeOpen.filter(t=>dcat(t)===sec.key);
+        html+=`<div class="ovsec-head"><span class="ovsec-title">${sec.label}</span><span class="tiny muted">${sec.sub} · ${items.length} offen</span></div>`;
+        if(ovBoard){
+          html+=boardColumnsHTML(items, true, false);
+        } else {
+          const sorted=[...items].sort((a,b)=>urgency(b)-urgency(a));
+          html+= sorted.length ? sorted.map(t=>todoCard(t,true)).join("")
+                               : `<div class="tiny muted" style="padding:4px 2px 8px">Keine offenen To-dos.</div>`;
+        }
+        if(i<sections.length-1) html+=`<hr class="ovsep">`;
+      });
+      html+=somedaySectionHTML(somedayList, true);
+      html+=donePanel(S.todos.filter(t=>todoDone(t)), "overview", true);
+    }
   }
 
   const v=$("#view"); v.innerHTML=html;
@@ -2347,6 +2414,26 @@ function viewOverview(){
   const oft=$("#ovFocusToggle"); if(oft) oft.onclick=()=>{ S.ui.ovFocus=!S.ui.ovFocus; save(); render(); };
   const fo=$("#focusOff"); if(fo) fo.onclick=(e)=>{ e.preventDefault(); S.ui.ovFocus=false; save(); render(); };
   const sh=$("#somedayHead"); if(sh) sh.onclick=()=>{ S.ui.somedayOpen=!S.ui.somedayOpen; save(); render(); };
+  // Mein Tag / Planen
+  const hbp=$("#hbPlan"); if(hbp) hbp.onclick=()=>{ S.ui.ovPlan=true; save(); render(); };
+  const pld=$("#planDone"); if(pld) pld.onclick=()=>{ S.ui.ovPlan=false; save(); render(); };
+  const hz=$("#hbZeitToggle"); if(hz) hz.onclick=()=>{ S.ui.hbZeitOpen=!S.ui.hbZeitOpen; save(); render(); };
+  const hth=$("#hbTheme"); if(hth) hth.onchange=()=>{ S.dayTheme=S.dayTheme||{}; const val=hth.value.trim(); const d=todayStr(); if(val) S.dayTheme[d]=val; else delete S.dayTheme[d]; save(); };
+  v.querySelectorAll(".plmain[data-open]").forEach(el=>el.onclick=()=>openTodoInTab(el.dataset.open));
+  v.querySelectorAll("[data-pa]").forEach(b=>b.onclick=()=>{
+    const parts=b.dataset.pa.split("|"); const act=parts[0], id=parts[1];
+    const t=S.todos.find(x=>x.id===id); if(!t) return; const d=todayStr(), tom=addDaysISO(d,1);
+    if(act==="mit"){ t.mit=!t.mit; if(t.mit) t.someday=false; }
+    else if(act==="today"){ t.planDay=(t.planDay===d)?null:d; if(t.planDay) t.someday=false; }
+    else if(act==="tom"){ t.planDay=(t.planDay===tom)?null:tom; if(t.planDay) t.someday=false; }
+    else if(act==="some"){ t.someday=!t.someday; if(t.someday){ t.planDay=null; t.mit=false; } }
+    t.updatedAt=Date.now(); save(); render();
+  });
+  const mkCap=(elId, dayIso, msg)=>{ const el=$("#"+elId); if(!el) return; el.onkeydown=e=>{ if(e.key!=="Enter") return; const val=el.value.trim(); if(!val) return;
+    const nt=addTodo({title:val, areaId:ensureInbox().id, planDay:dayIso}); if(typeof warnDupToast==="function") warnDupToast(val, nt.id);
+    el.value=""; toast(msg); render(); const again=document.getElementById(elId); if(again) again.focus(); }; };
+  mkCap("capToday", todayStr(), "Für heute notiert ✓");
+  mkCap("capTomorrow", addDaysISO(todayStr(),1), "Für morgen notiert ✓");
   // Tagesziel
   const dgm=$("#dgMinus"); if(dgm) dgm.onclick=(e)=>{ e.stopPropagation(); S.dayGoal=Math.max(1,(S.dayGoal||5)-1); save(); render(); };
   const dgp=$("#dgPlus"); if(dgp) dgp.onclick=(e)=>{ e.stopPropagation(); S.dayGoal=Math.min(20,(S.dayGoal||5)+1); save(); render(); };
@@ -4478,7 +4565,7 @@ function stateWeight(s){ if(!s) return 0; return (s.todos?s.todos.length:0)+(s.g
 /* ---- Zusammenführung (Merge) auf Eintrags-Ebene ---- */
 const LIST_COLLS=["todos","goals","bookmarks","ideas","wishes","thoughts","relationship","myThoughts","areas","routines","players","lessons","sprints",
   "intake","alive","adventures","builds","sortPairs","planBlocks","compassReminders"];
-const MAP_COLLS=["mindAnswers","mindDayQ","mindDayR","mindDayQuote","valuesDayQ","valuesAns","dayGoalLog","openCountLog","weekly","monthly","lifeMorning"];
+const MAP_COLLS=["mindAnswers","mindDayQ","mindDayR","mindDayQuote","valuesDayQ","valuesAns","dayGoalLog","openCountLog","dayTheme","weekly","monthly","lifeMorning"];
 function _itemTime(it){ return (it&&(it.updatedAt||0))||0; }
 function mergeList(localArr, remoteArr, localTomb, remoteTomb, tombAcc){
   const tomb={};
@@ -4826,7 +4913,7 @@ render();
 
 /* ============================ AUTO-UPDATE (Home-Bildschirm-App) ============================ */
 /* Diese Version. Bei jedem Deploy in index.html UND version.json gleich hochzählen. */
-const APP_VERSION="2026-12-14.54";
+const APP_VERSION="2026-12-14.55";
 let _updating=false;
 async function checkForUpdate(){
   if(_updating) return;
